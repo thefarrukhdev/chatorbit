@@ -104,7 +104,7 @@ claudehub is an unofficial tool, not affiliated with or endorsed by Anthropic. C
 ## Development
 
 ```bash
-uv run --with pytest python -m pytest -q tests
+uv run pytest -q tests
 uv run --no-project --with pyte --with pillow --with keyring python scripts/screenshots.py  # README images, from invented data
 ```
 
