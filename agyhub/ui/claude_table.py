@@ -3,6 +3,7 @@ import shutil
 from typing import Dict, List
 
 from agyhub.i18n.manager import _t
+from agyhub.ui import screen
 from agyhub.ui.claude_header import LOGO_HEIGHT, SCENE_HEIGHT, SELECTED, claude_header
 from agyhub.ui.claude_preview import preview_lines
 from agyhub.ui.colors import Colors
@@ -14,8 +15,8 @@ _PROJECT_W = 22
 # In a terminal tiled next to others the title needs the room more than the project does
 _NARROW = 80
 _NARROW_PROJECT_W = 10
-# Lines around the rows: blank, table frame (3), blank, key help, prompt
-_FRAME_HEIGHT = 7
+# Lines around the rows: blank, table frame (3), notice, prompt
+_FRAME_HEIGHT = 6
 # Columns in front of the title: number, time and project with their separators
 _LEFT_W = 9 + (_TIME_W + 3) + (_PROJECT_W + 3)
 # The preview stays readable when a search leaves only one or two rows
@@ -31,9 +32,6 @@ def print_claude_table(sessions: List[Dict], total_count: int, start_idx: int, p
                        total_pages: int, search_query: str = '', selected_idx: int = -1,
                        interactive: bool = True, notice: str = '') -> None:
     """Render Claude Code sessions from all projects, sized to the terminal."""
-    if interactive:
-        print('\033[2J\033[H', end='')
-
     columns, rows = shutil.get_terminal_size((120, 30))
     preview_w = preview_width(columns, _LEFT_W) if interactive and sessions else 0
     project_w = _PROJECT_W if columns >= _NARROW else _NARROW_PROJECT_W
@@ -47,8 +45,12 @@ def print_claude_table(sessions: List[Dict], total_count: int, start_idx: int, p
     if search_query:
         heading += _t('search_suffix', query=search_query)
     stats = _t('total_chats_page', count=total_count, page=page, total=max(1, total_pages))
+    if interactive:
+        stats += f" | {_t('help_hint')}"
     scene_fits = rows >= SCENE_HEIGHT + _FRAME_HEIGHT + body_h
-    for line in claude_header(heading, stats, columns, with_scene=interactive and scene_fits):
+    header = claude_header(heading, stats, columns, with_scene=interactive and scene_fits)
+    screen.header_rows = len(header)
+    for line in header:
         print(line)
     print()
 

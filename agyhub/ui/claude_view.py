@@ -18,6 +18,10 @@ from agyhub.core.input import read_key
 from agyhub.core.session import resolve_session_selection
 from agyhub.core.updater import UpdateCheck, perform_update
 from agyhub.i18n.manager import _t
+from agyhub.ui import screen
+from agyhub.ui.animate import animator
+from agyhub.ui.claude_header import sky_frame
+from agyhub.ui.claude_help import help_lines
 from agyhub.ui.claude_table import print_claude_table, rows_that_fit
 from agyhub.ui.colors import Colors
 from agyhub.ui.text import fit
@@ -45,6 +49,13 @@ def _own_screen():
 def _shell_screen():
     """Back to the normal screen while another program, such as Claude, uses the terminal."""
     return _screen('\033[?1049l', '\033[?1049h')
+
+
+def _show_help() -> None:
+    """The keys and commands on a page of their own; any key goes back."""
+    sys.stdout.write('\033[2J\033[H' + '\n'.join(help_lines(shutil.get_terminal_size((120, 30)).columns)))
+    sys.stdout.flush()
+    read_key()
 
 
 def _ask(prompt: str) -> str:
@@ -135,18 +146,16 @@ def _run_table(limit: int, query: str, update: UpdateCheck) -> None:
         start = page * size
         pages = max(1, -(-total // size))
         notice = _t('claude_update', version=update.version) if update.version else ''
-        print_claude_table(sessions[start:start + size], total, start, page + 1, pages,
-                           search_query=query, selected_idx=selected - start, notice=notice)
+        with screen.capture():
+            print_claude_table(sessions[start:start + size], total, start, page + 1, pages,
+                               search_query=query, selected_idx=selected - start, notice=notice)
 
-        if searching:
-            print(f" {Colors.BOLD}{Colors.CYAN}{_t('claude_search')}{Colors.RESET} {query}", end='')
-        else:
-            keys = fit(_t('claude_keys'), shutil.get_terminal_size((120, 30)).columns - 2).rstrip()
-            print(f' {Colors.DIM}{keys}{Colors.RESET}')
-            print(f' {Colors.BOLD}{Colors.MAGENTA}▶ {Colors.RESET}{number}', end='')
-        sys.stdout.flush()
+            if searching:
+                print(f" {Colors.BOLD}{Colors.CYAN}{_t('claude_search')}{Colors.RESET} {query}", end='')
+            else:
+                print(f' {Colors.BOLD}{Colors.MAGENTA}▶ {Colors.RESET}{number}', end='')
 
-        key = read_key(wake=None if notice else update.found)
+        key = read_key(wake=None if notice else update.found, tick=animator(sky_frame))
 
         if not key:  # an update was found: redraw to show it
             continue
@@ -187,6 +196,8 @@ def _run_table(limit: int, query: str, update: UpdateCheck) -> None:
             number, query = '', ''
         elif key in ('q', 'Q', '\x1b', '\x04'):
             return
+        elif key in ('?', 'h', 'H'):
+            _show_help()
         elif key == 's':
             searching, number = True, ''
         elif key == 'u' and update.version:

@@ -20,7 +20,9 @@ from agyhub.core import session as agy_session
 from agyhub.core import updater
 from agyhub.i18n.translations import TRANSLATIONS
 from agyhub.ui import claude_table, claude_view
-from agyhub.ui.claude_header import SCENE_HEIGHT, claude_header
+from agyhub.ui import intro
+from agyhub.ui.claude_help import help_lines
+from agyhub.ui.claude_header import SCENE_HEIGHT, claude_header, sky_frame
 from agyhub.ui.claude_preview import preview_lines
 from agyhub.ui.text import _char_width, fit, wrap
 
@@ -39,6 +41,10 @@ def text(value):
 
 def columns_of(line):
     return sum(map(_char_width, re.sub(r'\x1b\[[0-9;]*m', '', line)))
+
+
+def setUpModule():
+    intro.finish()  # frames should show everything in place, not the opening
 
 
 class ClaudeTestCase(unittest.TestCase):
@@ -310,6 +316,18 @@ class ViewTest(ClaudeTestCase):
             self.run_keys(KeyboardInterrupt)
         self.assertEqual(switches(), ['h', 'l'])
 
+    def test_main_screen_has_no_key_list_but_help_page_has(self):
+        with mock.patch('agyhub.i18n.manager.CURRENT_LANG', 'en'):
+            self.run_keys('q')
+            self.assertNotIn('[Enter]', self.out.getvalue())
+            self.assertIn('? help', self.out.getvalue())
+            for key in ('?', 'h'):
+                self.run_keys(key, 'x', 'q')  # any key leaves the page
+                page = self.out.getvalue()
+                self.assertIn('claudehub help', page)
+                self.assertIn('Resume the selected session', page)
+                self.assertIn('claudehub --list', page)
+
     def test_update_notice(self):
         self.run_keys('u', 'q')
         self.perform_update.assert_not_called()
@@ -337,8 +355,8 @@ class LayoutTest(ClaudeTestCase):
                     with contextlib.redirect_stdout(out):
                         claude_table.print_claude_table(sessions, len(sessions), 0, 1, 1, selected_idx=0, notice='n' * 400)
                     lines = out.getvalue().split('\n')
-                    # Two more lines follow: key help and the prompt
-                    self.assertLessEqual(len(lines) - 1 + 2, rows, (columns, rows, len(sessions)))
+                    # One more line follows: the prompt
+                    self.assertLessEqual(len(lines) - 1 + 1, rows, (columns, rows, len(sessions)))
                     table = lines[next(i for i, line in enumerate(lines) if '┼' in line):]
                     for line in table:
                         self.assertLessEqual(columns_of(line), columns, (columns, rows, line))
@@ -426,6 +444,45 @@ class MiscTest(unittest.TestCase):
                         elif token[0] != '\x1b':
                             column += 1
                             self.assertLess(column, max(columns, 16))
+
+    def test_sky_moves_and_repaints_in_place(self):
+        before = claude_header('t', 's', 140, True, now=3.0)
+        after = claude_header('t', 's', 140, True, now=9.0)
+        self.assertEqual(len(before), len(after))
+        self.assertNotEqual(before, after)
+        frame = sky_frame()
+        self.assertTrue(frame.startswith('\x1b7') and frame.endswith('\x1b8\x1b[?25h'))
+        self.assertEqual(frame.count('\x1b[1;1H'), 1)
+        claude_header('t', 's', 60, True)
+        self.assertEqual(sky_frame(), '')  # too narrow for a sky: nothing to repaint
+
+    def test_sky_opens_with_things_arriving(self):
+        self.addCleanup(intro.finish)
+        intro.restart()
+        start = claude_header('Claude Code sessions', 'Total 5', 140, True, now=100.0)
+        later = claude_header('Claude Code sessions', 'Total 5', 140, True, now=105.0)
+        self.assertNotIn('Claude Code', ''.join(start))  # the title is still to be typed
+        self.assertIn('Claude Code sessions', ''.join(later))
+        self.assertEqual(len(start), len(later))
+
+    def test_help_page_fits_and_is_translated(self):
+        for lang in ('en', 'ru', 'uz'):
+            with mock.patch('agyhub.i18n.manager.CURRENT_LANG', lang):
+                lines = help_lines(80)
+                self.assertTrue(all(columns_of(line) <= 80 for line in lines), lang)
+                self.assertLessEqual(len(lines), 24)
+        with mock.patch('agyhub.i18n.manager.CURRENT_LANG', 'uz'):
+            self.assertIn('Tugmalar', ''.join(help_lines(80)))
+
+    def test_read_key_ticks_while_waiting(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        calls = []
+        with os.fdopen(slave, 'r') as tty_in, mock.patch('sys.stdin', tty_in):
+            self.assertEqual(key_input.read_key(tick=lambda: calls.append(1) or len(calls) >= 3), '')
+            self.assertEqual(len(calls), 3)
+            os.write(master, b'x')
+            self.assertEqual(key_input.read_key(tick=lambda: False), 'x')
 
     def test_translations_complete(self):
         for lang in ('ru', 'uz'):

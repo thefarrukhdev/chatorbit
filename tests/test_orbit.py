@@ -13,7 +13,9 @@ from agyhub.core import session as agy_session
 from agyhub.ui import orbit_table
 from agyhub.ui.accounts_table import print_accounts_table
 from agyhub.ui.canvas import Canvas
-from agyhub.ui.orbit_header import LOGO_HEIGHT, SCENE_HEIGHT, orbit_header
+from agyhub.ui import intro
+from agyhub.ui.orbit_help import help_lines
+from agyhub.ui.orbit_header import LOGO_HEIGHT, SCENE_HEIGHT, orbit_header, sky_frame
 from agyhub.ui.rules_table import print_rules_table
 from agyhub.ui.table import print_beautiful_table
 from agyhub.ui.text import _char_width
@@ -37,6 +39,10 @@ def last_column(line):
 
 def entry(kind, content, **extra):
     return json.dumps(dict({'type': kind, 'content': content}, **extra))
+
+
+def setUpModule():
+    intro.finish()  # frames should show everything in place, not the opening
 
 
 class OrbitTestCase(unittest.TestCase):
@@ -81,6 +87,23 @@ class LayoutTest(OrbitTestCase):
                     self.assertLessEqual(len(lines) - 1 + 2, size[1], (size, n))
                     for line in lines:
                         self.assertLessEqual(last_column(line), size[0], (size, n, line))
+
+    def test_scene_opens_with_things_arriving(self):
+        self.addCleanup(intro.finish)
+        intro.restart()
+        start = orbit_header('Antigravity sessions', 's', 187, 20, now=100.0)
+        later = orbit_header('Antigravity sessions', 's', 187, 20, now=105.0)
+        self.assertNotIn('Antigravity', ''.join(start))
+        self.assertIn('Antigravity sessions', ''.join(later))
+        self.assertEqual(len(start), len(later))
+
+    def test_scene_moves_and_repaints_in_place(self):
+        self.assertNotEqual(orbit_header('t', 's', 187, 20, now=2.0), orbit_header('t', 's', 187, 20, now=14.5))
+        frame = sky_frame()
+        self.assertTrue(frame.startswith('\x1b7') and frame.endswith('\x1b8\x1b[?25h'))
+        self.assertEqual(frame.count('\x1b[1;1H'), 1)
+        orbit_header('t', 's', 80, 20)
+        self.assertEqual(sky_frame(), '')  # no scene on screen: nothing to repaint
 
     def test_header_shrinks_to_the_room_it_gets(self):
         self.assertEqual(len(orbit_header('t', 's', 187, 20)), SCENE_HEIGHT)
@@ -140,3 +163,21 @@ class PagingTest(OrbitTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HelpPageTest(unittest.TestCase):
+    def test_every_view_has_a_page_that_fits_in_every_language(self):
+        from agyhub.ui.text import visible_width
+        for lang in ('en', 'ru', 'uz'):
+            with mock.patch('agyhub.i18n.manager.CURRENT_LANG', lang):
+                for view in ('CHATS', 'ACCOUNTS', 'RULES'):
+                    lines = help_lines(view, 80)
+                    self.assertLessEqual(len(lines), 24, (lang, view))
+                    self.assertTrue(all(visible_width(line) <= 80 for line in lines), (lang, view))
+
+    def test_pages_describe_their_own_view(self):
+        with mock.patch('agyhub.i18n.manager.CURRENT_LANG', 'en'):
+            self.assertIn('Resume the selected session', ''.join(help_lines('CHATS', 100)))
+            self.assertIn('Switch to the selected account', ''.join(help_lines('ACCOUNTS', 100)))
+            self.assertIn('Fetch the latest rules', ''.join(help_lines('RULES', 100)))
+            self.assertNotIn('Fetch the latest rules', ''.join(help_lines('CHATS', 100)))

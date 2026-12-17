@@ -79,7 +79,7 @@ agyhub --clear-all            # Safely clear all history
 <img src="assets/claudehub.png" alt="claudehub: Claude Code sessions from all projects with a preview" width="880"/>
 
 ```bash
-claudehub                     # Interactive table: Enter resume, s search, r rename, t tag, p pin, q quit
+claudehub                     # Interactive table: Enter resume, s search, r rename, t tag, p pin, q quit, ? all keys
 claudehub 3                   # Resume session #3 in its own project folder
 claudehub -s "vercel"         # Search titles, projects, tags and your messages
 claudehub --name "Deploy" 3   # Rename session #3 (only in claudehub)

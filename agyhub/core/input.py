@@ -5,37 +5,42 @@ import termios
 import threading
 import time
 import tty
-from typing import Optional
+from typing import Callable, Optional
 
 # How long to wait after ESC to tell a lone Esc key from an arrow-key sequence
 _ESC_TIMEOUT = 0.05
 # `wake` is polled for this long, then the wait for a key blocks without using the CPU
 _WAKE_WINDOW = 6.0
 _WAKE_POLL = 0.1
+# How often `tick` runs while waiting for a key
+_TICK = 0.07
 
 
-def _woken(fd: int, wake: threading.Event) -> bool:
-    """Wait until a key is ready (False) or `wake` is set first (True)."""
+def _woken(fd: int, wake: Optional[threading.Event], tick: Optional[Callable[[], bool]]) -> bool:
+    """Wait until a key is ready (False), or `wake` is set or `tick` asks for a redraw first (True)."""
     deadline = time.monotonic() + _WAKE_WINDOW
-    while time.monotonic() < deadline:
-        if select.select([fd], [], [], _WAKE_POLL)[0]:
+    while tick or time.monotonic() < deadline:
+        if select.select([fd], [], [], _TICK if tick else _WAKE_POLL)[0]:
             return False
-        if wake.is_set():
+        if wake is not None and wake.is_set():
+            return True
+        if tick and tick():
             return True
     return False
 
 
-def read_key(wake: Optional[threading.Event] = None) -> str:
+def read_key(wake: Optional[threading.Event] = None, tick: Optional[Callable[[], bool]] = None) -> str:
     """
     Read one character (UTF-8 aware) or one ANSI escape sequence from stdin.
     Returns '' if `wake` is set before a key is pressed, so the caller can redraw.
+    `tick` runs about fourteen times a second while waiting, to animate; if it returns True the wait ends with ''.
     """
     fd = sys.stdin.fileno()
     old_settings = termios.tcgetattr(fd)
     try:
         # The default TCSAFLUSH would drop keys typed since the previous call
         tty.setcbreak(fd, termios.TCSADRAIN)
-        if wake is not None and _woken(fd, wake):
+        if (wake is not None or tick is not None) and _woken(fd, wake, tick):
             return ''
         # os.read() instead of sys.stdin.read(): the latter buffers the rest of an
         # escape sequence, which would make select() report that nothing follows.

@@ -3,6 +3,8 @@
 import shutil
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
+from agyhub.i18n.manager import _t
+from agyhub.ui import screen
 from agyhub.ui.colors import Colors
 from agyhub.ui.orbit_header import LOGO_HEIGHT, orbit_header
 from agyhub.ui.preview import preview_width
@@ -67,8 +69,10 @@ def print_orbit_table(title: str, stats: str, columns: Sequence[Column], rows: S
     if preview_w:
         body_h = max(body_h, min(_MIN_PREVIEW_H, rows_that_fit()))
 
-    print('\033[2J\033[H', end='')
-    for line in orbit_header(title, stats, total_w, _header_room(total_h, body_h)):
+    stats += f" | {_t('help_hint')}"
+    header = orbit_header(title, stats, total_w, _header_room(total_h, body_h))
+    screen.header_rows = len(header)
+    for line in header:
         print(line)
     print()
 

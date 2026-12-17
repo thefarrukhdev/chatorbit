@@ -1,3 +1,4 @@
+import re
 import unicodedata
 from typing import List
 
@@ -6,6 +7,26 @@ def _char_width(ch: str) -> int:
     if unicodedata.combining(ch):
         return 0
     return 2 if unicodedata.east_asian_width(ch) in 'WF' else 1
+
+
+_ESCAPE = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\r')
+
+
+def visible_width(text: str) -> int:
+    """Terminal columns taken by text that may hold color codes."""
+    return sum(map(_char_width, _ESCAPE.sub('', text)))
+
+
+def clip(text: str, columns: int) -> str:
+    """The first `columns` terminal columns of text that may hold color codes; the codes are kept."""
+    out, used = '', 0
+    for token in re.findall(r'\x1b\[[0-9;?]*[A-Za-z]|.', text, re.S):
+        if token[0] != '\x1b':
+            if used + _char_width(token) > columns:
+                break
+            used += _char_width(token)
+        out += token
+    return out + '\x1b[0m'
 
 
 def fit(text: str, width: int) -> str:

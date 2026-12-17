@@ -1,10 +1,15 @@
 import json
+import shutil
 import sys
 import argparse
 from typing import List, Dict
 
 from agyhub.i18n.manager import load_language, _t
 from agyhub.ui.colors import Colors
+from agyhub.ui import screen
+from agyhub.ui.animate import animator
+from agyhub.ui.orbit_header import sky_frame
+from agyhub.ui.orbit_help import help_lines
 from agyhub.ui.orbit_table import rows_that_fit
 from agyhub.ui.table import print_beautiful_table
 from agyhub.core.session import (
@@ -125,6 +130,13 @@ def _read_multiline_json_input() -> str:
             if line == "" and len(lines) > 1:
                 return candidate
     return "\n".join(lines).strip()
+
+
+def _show_help(view: str) -> None:
+    """The keys and commands of a view on a page of their own; any key goes back."""
+    sys.stdout.write('\033[2J\033[H' + '\n'.join(help_lines(view, shutil.get_terminal_size((120, 30)).columns)))
+    sys.stdout.flush()
+    read_key()
 
 
 def main():
@@ -294,19 +306,19 @@ def main():
             if selected_idx < 0:
                 selected_idx = 0
 
-            print_beautiful_table(displayed_sessions, total_count=total_count, start_idx=start_idx, page=page, total_pages=total_pages, search_query=current_search_query, selected_idx=selected_idx)
-
             try:
-                if update.version:
-                    print(f" {Colors.BOLD}{Colors.YELLOW}[u] Update Available! (Press u to update){Colors.RESET}")
-                
-                if is_searching:
-                    print(f" {Colors.BOLD}{Colors.CYAN}Search 🔍 : {Colors.RESET}{input_buffer}", end="")
-                else:
-                    print(f" {Colors.BOLD}{color}▶ {Colors.RESET}{input_buffer}", end="")
-                sys.stdout.flush()
-                
-                key = read_key(wake=None if update.version else update.found)
+                with screen.capture():
+                    print_beautiful_table(displayed_sessions, total_count=total_count, start_idx=start_idx, page=page, total_pages=total_pages, search_query=current_search_query, selected_idx=selected_idx)
+
+                    if update.version:
+                        print(f" {Colors.BOLD}{Colors.YELLOW}[u] Update Available! (Press u to update){Colors.RESET}")
+
+                    if is_searching:
+                        print(f" {Colors.BOLD}{Colors.CYAN}Search 🔍 : {Colors.RESET}{input_buffer}", end="")
+                    else:
+                        print(f" {Colors.BOLD}{color}▶ {Colors.RESET}{input_buffer}", end="")
+
+                key = read_key(wake=None if update.version else update.found, tick=animator(sky_frame))
                 if not key:  # an update was found: redraw to show it
                     continue
 
@@ -415,21 +427,8 @@ def main():
                             print(f"\n{Colors.GREEN}{_t('resume_msg', id=Colors.BOLD+sessions[idx]['id']+Colors.RESET)}\n")
                             execute_resume_session(sessions[idx]['id'], auto_switch=not args.no_auto_switch)
                             break
-                elif key == '?':
-                    print(f"\n{Colors.BOLD}{Colors.CYAN}AgyHub Help Menu{Colors.RESET}\n")
-                    print(f"  {Colors.BOLD}[↑ / ↓]{Colors.RESET} Navigate up and down")
-                    print(f"  {Colors.BOLD}[ Enter ]{Colors.RESET} Resume selected session")
-                    print(f"  {Colors.BOLD}[  s  ]{Colors.RESET} Live search through prompts and tags")
-                    print(f"  {Colors.BOLD}[  t  ]{Colors.RESET} Add or remove a tag from a session")
-                    print(f"  {Colors.BOLD}[  p  ]{Colors.RESET} Pin or unpin a session")
-                    print(f"  {Colors.BOLD}[  a  ]{Colors.RESET} Open Account Manager (Switch, Add, Limits)")
-                    print(f"  {Colors.BOLD}[  c  ]{Colors.RESET} Check limits across all saved accounts")
-                    print(f"  {Colors.BOLD}[  r  ]{Colors.RESET} Open AI Rules Manager (Enable/Disable Senior Rules)")
-                    print(f"  {Colors.BOLD}[ Tab ]{Colors.RESET} Cycle between Chats, Accounts, and Rules")
-                    print(f"  {Colors.BOLD}[  q  ]{Colors.RESET} Quit the application\n")
-                    print(f"{Colors.DIM}Press any key to return...{Colors.RESET}")
-                    sys.stdout.flush()
-                    read_key()
+                elif key in ('?', 'h', 'H') and not input_buffer:
+                    _show_help('CHATS')
             except (KeyboardInterrupt, EOFError):
                 print(f"\n{Colors.DIM}{_t('cancelled')}{Colors.RESET}")
                 break
@@ -441,14 +440,16 @@ def main():
             if accounts_selected_idx < 0:
                 accounts_selected_idx = 0
             
-            print_accounts_table(saved, curr, accounts_selected_idx)
-            
-            print(f" {Colors.BOLD}{Colors.CYAN}Accounts ⚙️ : {Colors.RESET}{Colors.DIM}[Enter] Switch  |  [a] Add  |  [d] Delete  |  [c] Limits  |  [r] Rules  |  [Tab] Next{Colors.RESET} ", end="")
-            sys.stdout.flush()
+            with screen.capture():
+                print_accounts_table(saved, curr, accounts_selected_idx)
+
+                print(f" {Colors.BOLD}{Colors.CYAN}▶ {Colors.RESET}", end="")
             
             try:
-                key = read_key()
-                if key == '\t':
+                key = read_key(tick=animator(sky_frame))
+                if key in ('?', 'h', 'H'):
+                    _show_help('ACCOUNTS')
+                elif key == '\t':
                     view_mode = "RULES"
                     continue
                 elif key == 'r':
@@ -549,14 +550,16 @@ def main():
             if rules_selected_idx < 0:
                 rules_selected_idx = 0
             
-            print_rules_table(rules, rules_selected_idx)
-            
-            print(f" {Colors.BOLD}{Colors.CYAN}{_t('rules_prompt')}{Colors.RESET} ", end="")
-            sys.stdout.flush()
+            with screen.capture():
+                print_rules_table(rules, rules_selected_idx)
+
+                print(f" {Colors.BOLD}{Colors.CYAN}▶ {Colors.RESET}", end="")
             
             try:
-                key = read_key()
-                if key == '\t':
+                key = read_key(tick=animator(sky_frame))
+                if key in ('?', 'h', 'H'):
+                    _show_help('RULES')
+                elif key == '\t':
                     view_mode = "CHATS"
                     continue
                 elif key == 'a':
